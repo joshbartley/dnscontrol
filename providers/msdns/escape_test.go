@@ -79,6 +79,23 @@ func Test_generatedCommandsBalanced(t *testing.T) {
 	}
 }
 
+// Get-DnsServerResourceRecord -Name www also returns x.www. The TTL-only
+// change then tried to Set the child records too and failed with "Resource
+// record in OldInputObject not found" (Windows Server 2022).
+func Test_generatePSModifyTTL_onlyThisName(t *testing.T) {
+	dc, err := models.NewDomainConfig("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for label, want := range map[string]string{"www": `'www'`, "@": `'@'`, "*": `'*'`} {
+		c := generatePSModifyTTL("", "example.com", dc.MustNewRecordConfig(label, 300, dnsv2.TypeA, "1.2.3.4"), 99)
+		filter := ` | Where-Object { $_.HostName -eq ` + want + ` } | ForEach-Object {`
+		if !strings.Contains(c, filter) {
+			t.Errorf("label %q: missing %q in %s", label, filter, c)
+		}
+	}
+}
+
 func Test_psQuote_roundTrip(t *testing.T) {
 	for _, s := range []string{
 		``, `plain`, `it's`, `''`, `"; New-Item C:\inject-proof.txt; "`, `$(New-Item C:\x)`,

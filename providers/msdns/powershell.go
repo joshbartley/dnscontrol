@@ -423,6 +423,9 @@ func generatePSModifyTTL(dnsserver, domain string, rec *models.RecordConfig, new
 	fmt.Fprintf(&b, ` -ZoneName %s`, psQuote(domain))
 	fmt.Fprintf(&b, ` -Name %s`, psQuote(rec.GetLabel()))
 	fmt.Fprintf(&b, ` -RRType %s`, psQuote(rec.Type))
+	// -Name also returns the records of names below it (-Name www returns
+	// x.www too), so keep only the records of exactly this name.
+	fmt.Fprintf(&b, ` | Where-Object { $_.HostName -eq %s }`, psQuote(rec.GetLabel()))
 	fmt.Fprint(&b, ` | ForEach-Object { $NewRecord = $_.Clone() ;`)
 	fmt.Fprintf(&b, `$NewRecord.TimeToLive = New-TimeSpan -Seconds %d`, newTTL)
 	fmt.Fprintf(&b, " ; ")
