@@ -20,12 +20,12 @@ func Test_generatePSZoneAll(t *testing.T) {
 		{
 			name: "local",
 			args: args{},
-			want: `Get-DnsServerZone | ConvertTo-Json`,
+			want: `ConvertTo-Json -InputObject @(Get-DnsServerZone | Select-Object -Property ZoneName)`,
 		},
 		{
 			name: "remote",
 			args: args{dnsserver: "mydnsserver"},
-			want: `Get-DnsServerZone -ComputerName 'mydnsserver' | ConvertTo-Json`,
+			want: `ConvertTo-Json -InputObject @(Get-DnsServerZone -ComputerName 'mydnsserver' | Select-Object -Property ZoneName)`,
 		},
 	}
 	for _, tt := range tests {

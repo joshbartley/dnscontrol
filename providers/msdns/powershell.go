@@ -90,7 +90,10 @@ func (psh *psHandle) GetDNSServerZoneAll(dnsserver string) ([]string, error) {
 
 	var result []string
 	for _, z := range zones {
-		zonename := z["ZoneName"].(string)
+		zonename, ok := z["ZoneName"].(string)
+		if !ok {
+			return nil, fmt.Errorf("unexpected zone in Get-DnsServerZone output: %v", z)
+		}
 		result = append(result, zonename)
 	}
 
@@ -99,16 +102,17 @@ func (psh *psHandle) GetDNSServerZoneAll(dnsserver string) ([]string, error) {
 
 // powerShellDump runs a PowerShell command to get a dump of all records in a DNS zone.
 func generatePSZoneAll(dnsserver string) string {
+	// -InputObject @(...) makes the JSON an array even when the server has
+	// exactly one zone (piping one object gives a bare JSON object, which
+	// failed to parse). Only ZoneName is needed.
 	var b bytes.Buffer
-	fmt.Fprintf(&b, `Get-DnsServerZone`)
+	fmt.Fprintf(&b, `ConvertTo-Json -InputObject @(Get-DnsServerZone`)
 	if dnsserver != "" {
 		fmt.Fprintf(&b, ` -ComputerName %s`, psQuote(dnsserver))
 	}
-	fmt.Fprintf(&b, ` | `)
-	fmt.Fprintf(&b, `ConvertTo-Json`)
+	fmt.Fprintf(&b, ` | Select-Object -Property ZoneName)`)
 	return b.String()
 }
-
 func (psh *psHandle) GetDNSZoneRecords(dnsserver, domain string) ([]nativeRecord, error) {
 	var contents []byte
 	if psh.remote {
