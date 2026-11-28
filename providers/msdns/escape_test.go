@@ -1,0 +1,105 @@
+package msdns
+
+import (
+	"strings"
+	"testing"
+
+	dnsv2 "codeberg.org/miekg/dns"
+	"github.com/DNSControl/dnscontrol/v5/models"
+	"github.com/DNSControl/dnscontrol/v5/pkg/nrc"
+)
+
+// isPSSingleQuote reports whether r is one of the characters PowerShell
+// accepts as a single-quote delimiter.
+func isPSSingleQuote(r rune) bool {
+	return r == '\'' || (r >= '\u2018' && r <= '\u201B')
+}
+
+// splitPSSingleQuoted parses cmd the way PowerShell tokenizes single-quoted
+// strings and returns the text outside of them (each literal replaced by
+// "<S>") plus the decoded literals.
+func splitPSSingleQuoted(t *testing.T, cmd string) (string, []string) {
+	t.Helper()
+	var code strings.Builder
+	var lits []string
+	rs := []rune(cmd)
+	for i := 0; i < len(rs); i++ {
+		if !isPSSingleQuote(rs[i]) {
+			code.WriteRune(rs[i])
+			continue
+		}
+		var lit strings.Builder
+		i++
+		for ; ; i++ {
+			if i >= len(rs) {
+				t.Fatalf("unterminated single-quoted string in %q", cmd)
+			}
+			if isPSSingleQuote(rs[i]) {
+				if i+1 < len(rs) && isPSSingleQuote(rs[i+1]) {
+					lit.WriteRune(rs[i])
+					i++
+					continue
+				}
+				break
+			}
+			lit.WriteRune(rs[i])
+		}
+		lits = append(lits, lit.String())
+		code.WriteString("<S>")
+	}
+	return code.String(), lits
+}
+
+func Test_psQuote_roundTrip(t *testing.T) {
+	for _, s := range []string{
+		``, `plain`, `it's`, `''`, `"; New-Item C:\inject-proof.txt; "`, `$(New-Item C:\x)`,
+		"back`tick", `$env:USERNAME`, "smart\u2018quote\u2019 \u201Aand\u201B", `@'`, `'@`,
+	} {
+		code, lits := splitPSSingleQuoted(t, psQuote(s))
+		if code != "<S>" || len(lits) != 1 || lits[0] != s {
+			t.Errorf("psQuote(%q) = %q does not round-trip: code=%q lits=%q", s, psQuote(s), code, lits)
+		}
+	}
+}
+
+// Hostile record data must only ever appear inside single-quoted (literal)
+// PowerShell strings. Before this test, values were quoted with Go's %q,
+// which produces a PowerShell double-quoted (expanding) string, so a TXT
+// record like "$(New-Item C:/x)" ran New-Item on the DNS server.
+func Test_generatedCommandsQuoteData(t *testing.T) {
+	dc, err := models.NewDomainConfig("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(txt string) *models.RecordConfig {
+		rc, err := dc.NewRecordConfigParse("www", 300, dnsv2.TypeTXT, txt, nrc.Flags{TxtDontParse: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rc
+	}
+	benign := mk("benign")
+	for _, hostile := range []string{
+		`x$(New-Item -Path C:/inject-proof.txt)y`,
+		`"; New-Item -Path C:/inject-proof.txt; "`,
+		`'; New-Item -Path C:/inject-proof.txt; '`,
+		"\u2019; New-Item -Path C:/inject-proof.txt; \u2019",
+		"`\"; New-Item -Path C:/inject-proof.txt; `\"",
+		`$env:COMPUTERNAME`,
+	} {
+		h := mk(hostile)
+		pairs := map[string][2]string{
+			"create":    {generatePSCreate("srv", "example.com", benign), generatePSCreate("srv", "example.com", h)},
+			"delete":    {generatePSDelete("srv", "example.com", benign), generatePSDelete("srv", "example.com", h)},
+			"modify":    {generatePSModify("srv", "example.com", benign, benign), generatePSModify("srv", "example.com", h, h)},
+			"modifyttl": {generatePSModifyTTL("srv", "example.com", benign, 99), generatePSModifyTTL("srv", "example.com", h, 99)},
+		}
+		for name, p := range pairs {
+			wantCode, _ := splitPSSingleQuoted(t, p[0])
+			gotCode, _ := splitPSSingleQuoted(t, p[1])
+			if gotCode != wantCode {
+				t.Errorf("%s with TXT %q: data leaked out of a literal string:\n got: %s\nwant: %s", name, hostile, gotCode, wantCode)
+			}
+		}
+	}
+}

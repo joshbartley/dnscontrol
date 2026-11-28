@@ -102,7 +102,7 @@ func generatePSZoneAll(dnsserver string) string {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, `Get-DnsServerZone`)
 	if dnsserver != "" {
-		fmt.Fprintf(&b, ` -ComputerName "%v"`, dnsserver)
+		fmt.Fprintf(&b, ` -ComputerName %s`, psQuote(dnsserver))
 	}
 	fmt.Fprintf(&b, ` | `)
 	fmt.Fprintf(&b, `ConvertTo-Json`)
@@ -191,9 +191,9 @@ func generatePSZoneDump(dnsserver, domainname, filename string, toStdout bool) s
 	// Output everything we know about the zone.
 	fmt.Fprintf(&b, `Get-DnsServerResourceRecord`)
 	if dnsserver != "" {
-		fmt.Fprintf(&b, ` -ComputerName "%v"`, dnsserver)
+		fmt.Fprintf(&b, ` -ComputerName %s`, psQuote(dnsserver))
 	}
-	fmt.Fprintf(&b, ` -ZoneName "%v"`, domainname)
+	fmt.Fprintf(&b, ` -ZoneName %s`, psQuote(domainname))
 
 	// Strip out the `Cim*` properties at the root. This shrinks one
 	// zone from 99M to 11M.  We don't need the Cim* properties (at
@@ -217,7 +217,7 @@ func generatePSZoneDump(dnsserver, domainname, filename string, toStdout bool) s
 		fmt.Fprint(&b, `ForEach-Object { [regex]::Replace($_, '[^\x00-\x7F]', { param($m) ('\u{0:x4}' -f [int][char]$m.Value) }) }`)
 		return b.String()
 	}
-	fmt.Fprintf(&b, `Out-File "%s" -Encoding utf8`, filename)
+	fmt.Fprintf(&b, `Out-File %s -Encoding utf8`, psQuote(filename))
 	return b.String()
 }
 
@@ -248,7 +248,7 @@ func (psh *psHandle) RecordDelete(dnsserver, domain string, rec *models.RecordCo
 
 func generatePSDelete(dnsserver, domain string, rec *models.RecordConfig) string {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, `echo DELETE "%s" "%s" %q`, rec.Type, rec.Name, rec.GetRDATA().String())
+	fmt.Fprintf(&b, `echo DELETE %s %s %s`, psQuote(rec.Type), psQuote(rec.Name), psQuote(rec.GetRDATA().String()))
 	fmt.Fprintf(&b, " ; ")
 
 	if rec.Type == "NAPTR" {
@@ -259,21 +259,21 @@ func generatePSDelete(dnsserver, domain string, rec *models.RecordConfig) string
 
 	fmt.Fprintf(&b, `Remove-DnsServerResourceRecord`)
 	if dnsserver != "" {
-		fmt.Fprintf(&b, ` -ComputerName "%s"`, dnsserver)
+		fmt.Fprintf(&b, ` -ComputerName %s`, psQuote(dnsserver))
 	}
 	fmt.Fprintf(&b, ` -Force`)
-	fmt.Fprintf(&b, ` -ZoneName %q`, domain)
-	fmt.Fprintf(&b, ` -Name %q`, rec.Name)
-	fmt.Fprintf(&b, ` -RRType "%s"`, rec.Type)
+	fmt.Fprintf(&b, ` -ZoneName %s`, psQuote(domain))
+	fmt.Fprintf(&b, ` -Name %s`, psQuote(rec.Name))
+	fmt.Fprintf(&b, ` -RRType %s`, psQuote(rec.Type))
 	if rec.Type == "MX" {
-		fmt.Fprintf(&b, ` -RecordData %d,%q`, rec.AsMX().Preference, rec.AsMX().Mx)
+		fmt.Fprintf(&b, ` -RecordData %d,%s`, rec.AsMX().Preference, psQuote(rec.AsMX().Mx))
 	} else if rec.Type == "TXT" {
-		fmt.Fprintf(&b, ` -RecordData %q`, rec.GetTargetTXTJoined())
+		fmt.Fprintf(&b, ` -RecordData %s`, psQuote(rec.GetTargetTXTJoined()))
 	} else if rec.Type == "SRV" {
 		// https://www.gitmemory.com/issue/MicrosoftDocs/windows-powershell-docs/1149/511916884
-		fmt.Fprintf(&b, ` -RecordData %d,%d,%d,"%s"`, rec.AsSRV().Priority, rec.AsSRV().Weight, rec.AsSRV().Port, rec.AsSRV().Target)
+		fmt.Fprintf(&b, ` -RecordData %d,%d,%d,%s`, rec.AsSRV().Priority, rec.AsSRV().Weight, rec.AsSRV().Port, psQuote(rec.AsSRV().Target))
 	} else {
-		fmt.Fprintf(&b, ` -RecordData %q`, rec.GetTargetField())
+		fmt.Fprintf(&b, ` -RecordData %s`, psQuote(rec.GetTargetField()))
 	}
 	// printer.Printf("DEBUG PSDelete CMD = (\n%s\n)\n", b.String())
 	return b.String()
@@ -306,7 +306,7 @@ func (psh *psHandle) RecordCreate(dnsserver, domain string, rec *models.RecordCo
 
 func generatePSCreate(dnsserver, domain string, rec *models.RecordConfig) string {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, `echo CREATE "%s" "%s" %q`, rec.Type, rec.Name, rec.GetRDATA().String())
+	fmt.Fprintf(&b, `echo CREATE %s %s %s`, psQuote(rec.Type), psQuote(rec.Name), psQuote(rec.GetRDATA().String()))
 	fmt.Fprintf(&b, " ; ")
 
 	if rec.Type == "NAPTR" {
@@ -315,24 +315,24 @@ func generatePSCreate(dnsserver, domain string, rec *models.RecordConfig) string
 
 	fmt.Fprint(&b, `Add-DnsServerResourceRecord`)
 	if dnsserver != "" {
-		fmt.Fprintf(&b, ` -ComputerName "%s"`, dnsserver)
+		fmt.Fprintf(&b, ` -ComputerName %s`, psQuote(dnsserver))
 	}
-	fmt.Fprintf(&b, ` -ZoneName "%s"`, domain)
-	fmt.Fprintf(&b, ` -Name "%s"`, rec.GetLabel())
+	fmt.Fprintf(&b, ` -ZoneName %s`, psQuote(domain))
+	fmt.Fprintf(&b, ` -Name %s`, psQuote(rec.GetLabel()))
 	fmt.Fprintf(&b, ` -TimeToLive $(New-TimeSpan -Seconds %d)`, rec.TTL)
 	switch rec.Type {
 	case "A":
-		fmt.Fprintf(&b, ` -A -IPv4Address "%s"`, rec.GetTargetIP())
+		fmt.Fprintf(&b, ` -A -IPv4Address %s`, psQuote(rec.GetTargetIP().String()))
 	case "AAAA":
-		fmt.Fprintf(&b, ` -AAAA -IPv6Address "%s"`, rec.GetTargetIP())
+		fmt.Fprintf(&b, ` -AAAA -IPv6Address %s`, psQuote(rec.GetTargetIP().String()))
 	// case "ATMA":
 	//	fmt.Fprintf(&b, ` -Atma -Address <String> -AddressType {E164 | AESA}`, rec.GetTargetField())
 	// case "AFSDB":
 	//	fmt.Fprintf(&b, ` -Afsdb -ServerName <String> -SubType <UInt16>`, rec.GetTargetField())
 	case "SRV":
-		fmt.Fprintf(&b, ` -Srv -DomainName "%s" -Port %d -Priority %d -Weight %d`, rec.AsSRV().Target, rec.AsSRV().Port, rec.AsSRV().Priority, rec.AsSRV().Weight)
+		fmt.Fprintf(&b, ` -Srv -DomainName %s -Port %d -Priority %d -Weight %d`, psQuote(rec.AsSRV().Target), rec.AsSRV().Port, rec.AsSRV().Priority, rec.AsSRV().Weight)
 	case "CNAME":
-		fmt.Fprintf(&b, ` -CName -HostNameAlias "%s"`, rec.GetTargetField())
+		fmt.Fprintf(&b, ` -CName -HostNameAlias %s`, psQuote(rec.GetTargetField()))
 	// case "X25":
 	//	fmt.Fprintf(&b, ` -X25 -PsdnAddress <String>`, rec.GetTargetField())
 	// case "WKS":
@@ -340,17 +340,17 @@ func generatePSCreate(dnsserver, domain string, rec *models.RecordConfig) string
 	case "TXT":
 		// printer.Printf("DEBUG TXT len = %v\n", rec.GetTargetTXTSegmentCount())
 		// printer.Printf("DEBUG TXT target = %q\n", rec.GetTargetField())
-		fmt.Fprintf(&b, ` -Txt -DescriptiveText %q`, rec.GetTargetTXTJoined())
+		fmt.Fprintf(&b, ` -Txt -DescriptiveText %s`, psQuote(rec.GetTargetTXTJoined()))
 	// case "RT":
 	//	fmt.Fprintf(&b, ` -RT -IntermediateHost <String> -Preference <UInt16>`, rec.GetTargetField())
 	// case "RP":
 	//	fmt.Fprintf(&b, ` -RP -Description <String> -ResponsiblePerson <String>`, rec.GetTargetField())
 	case "PTR":
-		fmt.Fprintf(&b, ` -Ptr -PtrDomainName "%s"`, rec.GetTargetField())
+		fmt.Fprintf(&b, ` -Ptr -PtrDomainName %s`, psQuote(rec.GetTargetField()))
 	case "NS":
-		fmt.Fprintf(&b, ` -NS -NameServer "%s"`, rec.GetTargetField())
+		fmt.Fprintf(&b, ` -NS -NameServer %s`, psQuote(rec.GetTargetField()))
 	case "MX":
-		fmt.Fprintf(&b, ` -MX -MailExchange "%s" -Preference %d`, rec.AsMX().Mx, rec.AsMX().Preference)
+		fmt.Fprintf(&b, ` -MX -MailExchange %s -Preference %d`, psQuote(rec.AsMX().Mx), rec.AsMX().Preference)
 	// case "ISDN":
 	//	fmt.Fprintf(&b, ` -Isdn -IsdnNumber <String> -IsdnSubAddress <String>`, rec.GetTargetField())
 	// case "HINFO":
@@ -413,25 +413,25 @@ func (psh *psHandle) RecordModifyTTL(dnsserver, domain string, old *models.Recor
 
 func generatePSModifyTTL(dnsserver, domain string, rec *models.RecordConfig, newTTL uint32) string {
 	var b bytes.Buffer
-	fmt.Fprintf(&b, `echo MODIFY-TTL "%s" "%s" %q ttl=%d->%d`, rec.Name, rec.Type, rec.GetRDATA().String(), rec.TTL, newTTL)
+	fmt.Fprintf(&b, `echo MODIFY-TTL %s %s %s 'ttl=%d->%d'`, psQuote(rec.Name), psQuote(rec.Type), psQuote(rec.GetRDATA().String()), rec.TTL, newTTL)
 	fmt.Fprintf(&b, " ; ")
 
 	fmt.Fprint(&b, `Get-DnsServerResourceRecord`)
 	if dnsserver != "" {
-		fmt.Fprintf(&b, ` -ComputerName "%s"`, dnsserver)
+		fmt.Fprintf(&b, ` -ComputerName %s`, psQuote(dnsserver))
 	}
-	fmt.Fprintf(&b, ` -ZoneName "%s"`, domain)
-	fmt.Fprintf(&b, ` -Name "%s"`, rec.GetLabel())
-	fmt.Fprintf(&b, ` -RRType %s`, rec.Type)
+	fmt.Fprintf(&b, ` -ZoneName %s`, psQuote(domain))
+	fmt.Fprintf(&b, ` -Name %s`, psQuote(rec.GetLabel()))
+	fmt.Fprintf(&b, ` -RRType %s`, psQuote(rec.Type))
 	fmt.Fprint(&b, ` | ForEach-Object { $NewRecord = $_.Clone() ;`)
 	fmt.Fprintf(&b, `$NewRecord.TimeToLive = New-TimeSpan -Seconds %d`, newTTL)
 	fmt.Fprintf(&b, " ; ")
 	fmt.Fprintf(&b, `Set-DnsServerResourceRecord`)
 	if dnsserver != "" {
-		fmt.Fprintf(&b, ` -ComputerName "%s"`, dnsserver)
+		fmt.Fprintf(&b, ` -ComputerName %s`, psQuote(dnsserver))
 	}
 	fmt.Fprint(&b, ` -NewInputObject $NewRecord -OldInputObject $_`)
-	fmt.Fprintf(&b, ` -ZoneName "%s"`, domain)
+	fmt.Fprintf(&b, ` -ZoneName %s`, psQuote(domain))
 
 	return b.String()
 }

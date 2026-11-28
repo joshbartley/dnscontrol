@@ -25,7 +25,7 @@ func Test_generatePSZoneAll(t *testing.T) {
 		{
 			name: "remote",
 			args: args{dnsserver: "mydnsserver"},
-			want: `Get-DnsServerZone -ComputerName "mydnsserver" | ConvertTo-Json`,
+			want: `Get-DnsServerZone -ComputerName 'mydnsserver' | ConvertTo-Json`,
 		},
 	}
 	for _, tt := range tests {
@@ -50,12 +50,12 @@ func Test_generatePSZoneDump(t *testing.T) {
 		{
 			name: "local",
 			args: args{domainname: "example.com"},
-			want: `$OutputEncoding = [Text.UTF8Encoding]::UTF8 ; Get-DnsServerResourceRecord -ZoneName "example.com" | Select-Object -Property * -ExcludeProperty Cim* | ConvertTo-Json -depth 4 | Out-File "foo" -Encoding utf8`,
+			want: `$OutputEncoding = [Text.UTF8Encoding]::UTF8 ; Get-DnsServerResourceRecord -ZoneName 'example.com' | Select-Object -Property * -ExcludeProperty Cim* | ConvertTo-Json -depth 4 | Out-File 'foo' -Encoding utf8`,
 		},
 		{
 			name: "remote",
 			args: args{domainname: "example.com", dnsserver: "mydnsserver"},
-			want: `$OutputEncoding = [Text.UTF8Encoding]::UTF8 ; Get-DnsServerResourceRecord -ComputerName "mydnsserver" -ZoneName "example.com" | Select-Object -Property * -ExcludeProperty Cim* | ConvertTo-Json -depth 4 | Out-File "foo" -Encoding utf8`,
+			want: `$OutputEncoding = [Text.UTF8Encoding]::UTF8 ; Get-DnsServerResourceRecord -ComputerName 'mydnsserver' -ZoneName 'example.com' | Select-Object -Property * -ExcludeProperty Cim* | ConvertTo-Json -depth 4 | Out-File 'foo' -Encoding utf8`,
 		},
 	}
 	for _, tt := range tests {
@@ -90,19 +90,19 @@ func Test_generatePSModify(t *testing.T) {
 	}{
 		{
 			name: "A", args: args{domain: "example.com", dnsserver: "", old: recA1, rec: recA2},
-			want: `echo DELETE "A" "@" "1.2.3.4" ; Remove-DnsServerResourceRecord -Force -ZoneName "example.com" -Name "@" -RRType "A" -RecordData "1.2.3.4" ; echo CREATE "A" "@" "10.20.30.40" ; Add-DnsServerResourceRecord -ZoneName "example.com" -Name "@" -TimeToLive $(New-TimeSpan -Seconds 300) -A -IPv4Address "10.20.30.40"`,
+			want: `echo DELETE 'A' '@' '1.2.3.4' ; Remove-DnsServerResourceRecord -Force -ZoneName 'example.com' -Name '@' -RRType 'A' -RecordData '1.2.3.4' ; echo CREATE 'A' '@' '10.20.30.40' ; Add-DnsServerResourceRecord -ZoneName 'example.com' -Name '@' -TimeToLive $(New-TimeSpan -Seconds 300) -A -IPv4Address '10.20.30.40'`,
 		},
 		{
 			name: "MX1", args: args{domain: "example.com", dnsserver: "", old: recMX1, rec: recMX2},
-			want: `echo DELETE "MX" "@" "5 foo.com." ; Remove-DnsServerResourceRecord -Force -ZoneName "example.com" -Name "@" -RRType "MX" -RecordData 5,"foo.com." ; echo CREATE "MX" "@" "50 foo2.com." ; Add-DnsServerResourceRecord -ZoneName "example.com" -Name "@" -TimeToLive $(New-TimeSpan -Seconds 300) -MX -MailExchange "foo2.com." -Preference 50`,
+			want: `echo DELETE 'MX' '@' '5 foo.com.' ; Remove-DnsServerResourceRecord -Force -ZoneName 'example.com' -Name '@' -RRType 'MX' -RecordData 5,'foo.com.' ; echo CREATE 'MX' '@' '50 foo2.com.' ; Add-DnsServerResourceRecord -ZoneName 'example.com' -Name '@' -TimeToLive $(New-TimeSpan -Seconds 300) -MX -MailExchange 'foo2.com.' -Preference 50`,
 		},
 		{
 			name: "A-remote", args: args{domain: "example.com", dnsserver: "myremote", old: recA1, rec: recA2},
-			want: `echo DELETE "A" "@" "1.2.3.4" ; Remove-DnsServerResourceRecord -ComputerName "myremote" -Force -ZoneName "example.com" -Name "@" -RRType "A" -RecordData "1.2.3.4" ; echo CREATE "A" "@" "10.20.30.40" ; Add-DnsServerResourceRecord -ComputerName "myremote" -ZoneName "example.com" -Name "@" -TimeToLive $(New-TimeSpan -Seconds 300) -A -IPv4Address "10.20.30.40"`,
+			want: `echo DELETE 'A' '@' '1.2.3.4' ; Remove-DnsServerResourceRecord -ComputerName 'myremote' -Force -ZoneName 'example.com' -Name '@' -RRType 'A' -RecordData '1.2.3.4' ; echo CREATE 'A' '@' '10.20.30.40' ; Add-DnsServerResourceRecord -ComputerName 'myremote' -ZoneName 'example.com' -Name '@' -TimeToLive $(New-TimeSpan -Seconds 300) -A -IPv4Address '10.20.30.40'`,
 		},
 		{
 			name: "MX1-remote", args: args{domain: "example.com", dnsserver: "yourremote", old: recMX1, rec: recMX2},
-			want: `echo DELETE "MX" "@" "5 foo.com." ; Remove-DnsServerResourceRecord -ComputerName "yourremote" -Force -ZoneName "example.com" -Name "@" -RRType "MX" -RecordData 5,"foo.com." ; echo CREATE "MX" "@" "50 foo2.com." ; Add-DnsServerResourceRecord -ComputerName "yourremote" -ZoneName "example.com" -Name "@" -TimeToLive $(New-TimeSpan -Seconds 300) -MX -MailExchange "foo2.com." -Preference 50`,
+			want: `echo DELETE 'MX' '@' '5 foo.com.' ; Remove-DnsServerResourceRecord -ComputerName 'yourremote' -Force -ZoneName 'example.com' -Name '@' -RRType 'MX' -RecordData 5,'foo.com.' ; echo CREATE 'MX' '@' '50 foo2.com.' ; Add-DnsServerResourceRecord -ComputerName 'yourremote' -ZoneName 'example.com' -Name '@' -TimeToLive $(New-TimeSpan -Seconds 300) -MX -MailExchange 'foo2.com.' -Preference 50`,
 		},
 	}
 	for _, tt := range tests {
