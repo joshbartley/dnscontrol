@@ -74,7 +74,7 @@ if you want to silence the warning.
   - DNS Provider: ✅
   - Registrar: ❌
 - API-level Features
-  - [Concurrent fetching](../advanced-features/concurrency-verified.md): ✅
+  - [Concurrent fetching](../advanced-features/concurrency-verified.md): ❌
   - [dual host](../advanced-features/dual-host.md): ❌
   - create-domains: ❌
   - [get-zones](../commands/get-zones.md): ✅

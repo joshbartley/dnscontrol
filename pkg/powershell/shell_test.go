@@ -1,9 +1,14 @@
 package powershell
 
 import (
+	"bufio"
 	"bytes"
+	"fmt"
 	"io"
+	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,6 +81,89 @@ func TestExecutable(t *testing.T) {
 	got := Executable()
 	if got != "powershell.exe" && got != "pwsh" {
 		t.Errorf("Executable() = %q", got)
+	}
+}
+
+// fakePowerShell emulates the protocol Execute speaks: for each line on
+// stdin it echoes the command text and then the two boundary markers.
+// Output is written in small chunks, like a real pipe.
+type fakePowerShell struct {
+	stdinW           io.Writer
+	stdoutR, stderrR io.Reader
+}
+
+var fakeLineRE = regexp.MustCompile(`^(.*); echo '(\$gorilla[0-9a-f]+\$)'; \[Console\]::Error\.WriteLine\('(\$gorilla[0-9a-f]+\$)'\)$`)
+
+func newFakePowerShell(t *testing.T) *fakePowerShell {
+	// OS pipes are buffered like the pipes of a real process.
+	mk := func() (*os.File, *os.File) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { r.Close(); w.Close() })
+		return r, w
+	}
+	inR, inW := mk()
+	outR, outW := mk()
+	errR, errW := mk()
+	f := &fakePowerShell{stdinW: inW, stdoutR: outR, stderrR: errR}
+	go func() {
+		sc := bufio.NewScanner(inR)
+		for sc.Scan() {
+			m := fakeLineRE.FindStringSubmatch(strings.TrimSuffix(sc.Text(), "\r"))
+			if m == nil {
+				continue
+			}
+			out := "out:" + m[1] + "\r\n" + m[2] + "\r\n"
+			for i := 0; i < len(out); i += 7 {
+				_, _ = outW.Write([]byte(out[i:min(i+7, len(out))]))
+			}
+			_, _ = errW.Write([]byte(m[3] + "\r\n"))
+		}
+		outW.Close()
+		errW.Close()
+	}()
+	return f
+}
+
+func (f *fakePowerShell) StartProcess(string, ...string) (backend.Waiter, io.Writer, io.Reader, io.Reader, error) {
+	return fakeWaiter{}, f.stdinW, f.stdoutR, f.stderrR, nil
+}
+
+// DNSControl may call a provider from several goroutines (CanConcur).
+// Concurrent Execute calls share one set of pipes; without serialization
+// they read each other's output or hang.
+func TestExecute_Concurrent(t *testing.T) {
+	sh, err := New(newFakePowerShell(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make(chan string, 100)
+	for i := 0; i < 20; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			cmd := fmt.Sprintf("cmd-%d", i)
+			out, _, err := sh.Execute(cmd)
+			if err != nil {
+				errs <- err.Error()
+			} else if out != "out:"+cmd+"\r\n" {
+				errs <- fmt.Sprintf("Execute(%q) got output %q", cmd, out)
+			}
+		}(i)
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("concurrent Execute() hung")
+	}
+	close(errs)
+	for e := range errs {
+		t.Error(e)
 	}
 }
 

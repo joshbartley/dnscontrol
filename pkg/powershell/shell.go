@@ -21,6 +21,11 @@ type Shell interface {
 }
 
 type shell struct {
+	// mu serializes Execute and Exit. There is a single stdin/stdout/stderr,
+	// so two commands in flight at once would interleave and each reader
+	// could consume the other's output (and then wait forever for its own
+	// boundary marker).
+	mu     sync.Mutex
 	handle backend.Waiter
 	stdin  io.Writer
 	stdout io.Reader
@@ -43,10 +48,13 @@ func New(backend backend.Starter) (Shell, error) {
 		return nil, err
 	}
 
-	return &shell{handle, stdin, stdout, stderr}, nil
+	return &shell{handle: handle, stdin: stdin, stdout: stdout, stderr: stderr}, nil
 }
 
 func (s *shell) Execute(cmd string) (string, string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if s.handle == nil {
 		return "", "", fmt.Errorf("cannot execute commands on closed shells: %s", cmd)
 	}
@@ -89,6 +97,11 @@ func (s *shell) Execute(cmd string) (string, string, error) {
 }
 
 func (s *shell) Exit() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.handle == nil {
+		return
+	}
 	_, _ = s.stdin.Write([]byte("exit" + newline))
 
 	// if it's possible to close stdin, do so (some backends, like the local one,

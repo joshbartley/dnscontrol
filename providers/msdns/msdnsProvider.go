@@ -39,6 +39,9 @@ func init() {
 			"CAA:Unimplemented:Add-DnsServerResourceRecord has no -CAA switch",
 			"DNAME:Unimplemented:There is no PowerShell cmdlet to create them",
 		},
+		// All commands go through one PowerShell process, so they are
+		// serialized anyway (as in v4, where this was Unimplemented).
+		CanConcur:   providers.Cannot("All commands share one PowerShell session"),
 		CanDualHost: providers.Cannot("This driver does not manage NS records, so should not be used for dual-host scenarios"),
 		CredFields: []providers.CredsField{
 			{Key: "dnsserver", Label: "DNS server", Help: "Name of the DNS server to manage. Blank means the local machine."},

@@ -152,7 +152,7 @@ Jump to a section:
 | [MIKROTIK](mikrotik.md) | ❌ | ❌ | ❌ | ✅ | ❌ |
 | [MISAKA](misaka.md) | ✅ | ❌ | ✅ | ✅ | ❔ |
 | [MITTWALD](mittwald.md) | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [MSDNS](msdns.md) | ✅ | ❌ | ❌ | ✅ | ❌ |
+| [MSDNS](msdns.md) | ❌ | ❌ | ❌ | ✅ | ❌ |
 | [MYTHICBEASTS](mythicbeasts.md) | ✅ | ✅ | ❌ | ❌ | ❌ |
 | [NAMECHEAP](namecheap.md) | ✅ | ❌ | ❌ | ✅ | ❌ |
 | [NAMEDOTCOM](namedotcom.md) | ✅ | ✅ | ❌ | ✅ | ❌ |
