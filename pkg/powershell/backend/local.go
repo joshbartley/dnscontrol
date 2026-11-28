@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
-
 )
 
 type Local struct{}

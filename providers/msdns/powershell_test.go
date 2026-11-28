@@ -60,7 +60,7 @@ func Test_generatePSZoneDump(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := generatePSZoneDump(tt.args.dnsserver, tt.args.domainname, "foo"); got != strings.TrimSpace(tt.want) {
+			if got := generatePSZoneDump(tt.args.dnsserver, tt.args.domainname, "foo", false); got != strings.TrimSpace(tt.want) {
 				t.Errorf("generatePSZoneDump() = got=(\n%s\n) want=(\n%s\n)", got, tt.want)
 			}
 		})
@@ -111,5 +111,42 @@ func Test_generatePSModify(t *testing.T) {
 				t.Errorf("generatePSModify() = got=(\n%s\n) want=(\n%s\n)", got, tt.want)
 			}
 		})
+	}
+}
+
+// Every command must be a single line: the PSSession wrapper hangs otherwise.
+func Test_commandsAreSingleLine(t *testing.T) {
+	dc, err := models.NewDomainConfig("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a1 := dc.MustNewRecordConfig("www", 300, dnsv2.TypeA, "1.2.3.4")
+	a2 := dc.MustNewRecordConfig("www", 300, dnsv2.TypeA, "5.6.7.8")
+	cmds := map[string]string{
+		"zoneall":   generatePSZoneAll("srv"),
+		"zonedump":  generatePSZoneDump("srv", "example.com", "f", false),
+		"zonedump2": generatePSZoneDump("srv", "example.com", "", true),
+		"create":    generatePSCreate("srv", "example.com", a1),
+		"delete":    generatePSDelete("srv", "example.com", a1),
+		"modify":    generatePSModify("srv", "example.com", a1, a2),
+		"modifyttl": generatePSModifyTTL("srv", "example.com", a1, 99),
+	}
+	for name, c := range cmds {
+		if strings.ContainsAny(c, "\r\n") {
+			t.Errorf("%s: command contains a line break: %q", name, c)
+		}
+	}
+}
+
+// Over a PSSession the zone dump must come back on stdout, as ASCII only:
+// a file would be written on the remote machine, and stdout goes through the
+// console code page.
+func Test_generatePSZoneDump_stdout(t *testing.T) {
+	got := generatePSZoneDump("", "example.com", "", true)
+	if strings.Contains(got, "Out-File") {
+		t.Errorf("stdout mode must not write a file: %s", got)
+	}
+	if !strings.Contains(got, `[^\x00-\x7F]`) {
+		t.Errorf("stdout mode must escape non-ASCII: %s", got)
 	}
 }

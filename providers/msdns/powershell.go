@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"log"
 	"os"
 
 	"github.com/DNSControl/dnscontrol/v5/models"
@@ -17,6 +16,9 @@ import (
 
 type psHandle struct {
 	shell ps.Shell
+	// remote is true if commands run on another machine (a PSSession). Then
+	// files written by PowerShell are on that machine, not ours.
+	remote bool
 }
 
 func eLog(s string) {
@@ -51,13 +53,15 @@ func newPowerShell(config map[string]string) (*psHandle, error) {
 
 		session, err := middleware.NewSession(sh, mconfig)
 		if err != nil {
-			panic(err)
+			sh.Exit()
+			return nil, fmt.Errorf("MSDNS: could not create PSSession to %q: %w", pssession, err)
 		}
 		shell = session
 	}
 
 	psh := &psHandle{
-		shell: shell,
+		shell:  shell,
+		remote: pssession != "",
 	}
 	return psh, nil
 }
@@ -69,7 +73,7 @@ func (psh *psHandle) Exit() {
 type dnsZone map[string]interface{}
 
 func (psh *psHandle) GetDNSServerZoneAll(dnsserver string) ([]string, error) {
-	stdout, stderr, err := psh.shell.Execute("\n\r" + generatePSZoneAll(dnsserver) + "\n\r")
+	stdout, stderr, err := psh.shell.Execute(generatePSZoneAll(dnsserver))
 	if err != nil {
 		return nil, err
 	}
@@ -106,31 +110,46 @@ func generatePSZoneAll(dnsserver string) string {
 }
 
 func (psh *psHandle) GetDNSZoneRecords(dnsserver, domain string) ([]nativeRecord, error) {
-	tmpfile, err := os.CreateTemp("", "zonerecords.*.json")
-	if err != nil {
-		log.Fatal(err)
-	}
-	filename := tmpfile.Name()
-	tmpfile.Close()
+	var contents []byte
+	if psh.remote {
+		// The command runs on another machine, so a file it writes would be
+		// on that machine. Get the JSON on stdout instead.
+		stdout, stderr, err := psh.shell.Execute(generatePSZoneDump(dnsserver, domain, "", true))
+		if err != nil {
+			return nil, err
+		}
+		if stderr != "" {
+			printer.Printf("STDERROR GetDNSZR = %q\n", stderr)
+			return nil, fmt.Errorf("unexpected stderr from PSZoneDump: %q", stderr)
+		}
+		contents = []byte(stdout)
+	} else {
+		tmpfile, err := os.CreateTemp("", "zonerecords.*.json")
+		if err != nil {
+			return nil, err
+		}
+		filename := tmpfile.Name()
+		tmpfile.Close()
+		defer os.Remove(filename) // TODO(tlim): There should be a debug flag that leaves the tmp file around.
 
-	stdout, stderr, err := psh.shell.Execute(
-		"\n\r" + generatePSZoneDump(dnsserver, domain, filename) + "\n\r")
-	if err != nil {
-		return nil, err
-	}
-	if stderr != "" {
-		printer.Printf("STDERROR GetDNSZR = %q\n", stderr)
-		return nil, fmt.Errorf("unexpected stderr from PSZoneDump: %q", stderr)
-	}
-	if stdout != "" {
-		printer.Printf("STDOUT GetDNSZR = %q\n", stdout)
-	}
+		stdout, stderr, err := psh.shell.Execute(generatePSZoneDump(dnsserver, domain, filename, false))
+		if err != nil {
+			return nil, err
+		}
+		if stderr != "" {
+			printer.Printf("STDERROR GetDNSZR = %q\n", stderr)
+			return nil, fmt.Errorf("unexpected stderr from PSZoneDump: %q", stderr)
+		}
+		if stdout != "" {
+			printer.Printf("STDOUT GetDNSZR = %q\n", stdout)
+		}
 
-	contents, err := utfutil.ReadFile(filename, utfutil.UTF8)
-	if err != nil {
-		return nil, err
+		contents, err = utfutil.ReadFile(filename, utfutil.UTF8)
+		if err != nil {
+			return nil, err
+		}
 	}
-	os.Remove(filename) // TODO(tlim): There should be a debug flag that leaves the tmp file around.
+	var err error
 
 	// printer.Printf("CONTENTS = %s\n", contents)
 	// printer.Printf("CONTENTS STR = %q\n", contents[:10])
@@ -153,10 +172,11 @@ func (psh *psHandle) GetDNSZoneRecords(dnsserver, domain string) ([]nativeRecord
 }
 
 // powerShellDump runs a PowerShell command to get a dump of all records in a DNS zone.
-func generatePSZoneDump(dnsserver, domainname, filename string) string {
+func generatePSZoneDump(dnsserver, domainname, filename string, toStdout bool) string {
 	// @dnsserver: Hostname of the DNS server.
 	// @domainname: Name of the domain.
-	// @filename: Where to write the resulting JSON file.
+	// @filename: Where to write the resulting JSON file (unused if toStdout).
+	// @toStdout: Write the JSON to stdout as pure ASCII instead of to a file.
 	// NB(tlim): On Windows PowerShell, the JSON file will be UTF8 with
 	// a BOM.  A UTF-8 file shouldn't have a BOM, but Microsoft messed up.
 	// When we switch to PowerShell Core, the BOM will disappear.
@@ -190,6 +210,13 @@ func generatePSZoneDump(dnsserver, domainname, filename string) string {
 	// Prevously we captured stdout. Now we write it to a file. This is
 	// safer since there is no chance of junk accidentally being mixed
 	// into stdout.
+	if toStdout {
+		// stdout is re-encoded with the console's code page on its way to
+		// us, which would corrupt non-ASCII text. Escape it as JSON \uXXXX
+		// escapes, which survive any code page.
+		fmt.Fprint(&b, `ForEach-Object { [regex]::Replace($_, '[^\x00-\x7F]', { param($m) ('\u{0:x4}' -f [int][char]$m.Value) }) }`)
+		return b.String()
+	}
 	fmt.Fprintf(&b, `Out-File "%s" -Encoding utf8`, filename)
 	return b.String()
 }
@@ -206,7 +233,7 @@ func (psh *psHandle) RecordDelete(dnsserver, domain string, rec *models.RecordCo
 	}
 
 	eLog(c)
-	_, stderr, err := psh.shell.Execute("\n\r" + c + "\n\r")
+	_, stderr, err := psh.shell.Execute(c)
 	if err != nil {
 		printer.Printf("PowerShell code was:\nSTART\n%s\nEND\n", c)
 		return err
@@ -263,7 +290,7 @@ func (psh *psHandle) RecordCreate(dnsserver, domain string, rec *models.RecordCo
 	}
 
 	eLog(c)
-	stdout, stderr, err := psh.shell.Execute("\n\r" + c + "\n\r")
+	stdout, stderr, err := psh.shell.Execute(c)
 	if err != nil {
 		printer.Printf("PowerShell code was:\nSTART\n%s\nEND\n", c)
 		return err
@@ -347,7 +374,7 @@ func generatePSCreate(dnsserver, domain string, rec *models.RecordConfig) string
 func (psh *psHandle) RecordModify(dnsserver, domain string, old, rec *models.RecordConfig) error {
 	c := generatePSModify(dnsserver, domain, old, rec)
 	eLog(c)
-	_, stderr, err := psh.shell.Execute("\n\r" + c + "\n\r")
+	_, stderr, err := psh.shell.Execute(c)
 	if err != nil {
 		printer.Printf("PowerShell code was:\nSTART\n%s\nEND\n", c)
 		return err
@@ -362,7 +389,7 @@ func (psh *psHandle) RecordModify(dnsserver, domain string, old, rec *models.Rec
 
 func generatePSModify(dnsserver, domain string, old, rec *models.RecordConfig) string {
 	// The simple way is to just remove the old record and insert the new record.
-	return "\n\r" + generatePSDelete(dnsserver, domain, old) + " ; " + generatePSCreate(dnsserver, domain, rec) + "\n\r"
+	return generatePSDelete(dnsserver, domain, old) + " ; " + generatePSCreate(dnsserver, domain, rec)
 	// NB: SOA records can't be deleted. When we implement them, we'll
 	// need to special case them and generate an in-place modification
 	// command.
@@ -371,7 +398,7 @@ func generatePSModify(dnsserver, domain string, old, rec *models.RecordConfig) s
 func (psh *psHandle) RecordModifyTTL(dnsserver, domain string, old *models.RecordConfig, newTTL uint32) error {
 	c := generatePSModifyTTL(dnsserver, domain, old, newTTL)
 	eLog(c)
-	_, stderr, err := psh.shell.Execute("\n\r" + c + "\n\r")
+	_, stderr, err := psh.shell.Execute(c)
 	if err != nil {
 		printer.Printf("PowerShell code was:\nSTART\n%s\nEND\n", c)
 		return err
