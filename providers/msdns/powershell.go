@@ -432,6 +432,7 @@ func generatePSModifyTTL(dnsserver, domain string, rec *models.RecordConfig, new
 	}
 	fmt.Fprint(&b, ` -NewInputObject $NewRecord -OldInputObject $_`)
 	fmt.Fprintf(&b, ` -ZoneName %s`, psQuote(domain))
+	fmt.Fprint(&b, ` }`)
 
 	return b.String()
 }

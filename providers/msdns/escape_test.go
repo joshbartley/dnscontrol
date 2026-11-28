@@ -50,6 +50,35 @@ func splitPSSingleQuoted(t *testing.T, cmd string) (string, []string) {
 	return code.String(), lits
 }
 
+// An unbalanced { or ( leaves PowerShell waiting for the rest of the
+// statement, so the command never finishes and DNSControl hangs. The
+// TTL-only change used to omit the closing } of its ForEach-Object block.
+func Test_generatedCommandsBalanced(t *testing.T) {
+	dc, err := models.NewDomainConfig("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := dc.MustNewRecordConfig("www", 300, dnsv2.TypeA, "1.2.3.4")
+	mx := dc.MustNewRecordConfig("@", 300, dnsv2.TypeMX, 10, "mx.example.com.")
+	cmds := map[string]string{
+		"zoneall":   generatePSZoneAll("srv"),
+		"zonedump":  generatePSZoneDump("srv", "example.com", "f", false),
+		"zonedump2": generatePSZoneDump("srv", "example.com", "", true),
+		"create":    generatePSCreate("srv", "example.com", a),
+		"delete":    generatePSDelete("srv", "example.com", mx),
+		"modify":    generatePSModify("srv", "example.com", a, a),
+		"modifyttl": generatePSModifyTTL("srv", "example.com", a, 99),
+	}
+	for name, c := range cmds {
+		code, _ := splitPSSingleQuoted(t, c)
+		for _, p := range []string{"{}", "()"} {
+			if o, cl := strings.Count(code, p[:1]), strings.Count(code, p[1:]); o != cl {
+				t.Errorf("%s: %d %q but %d %q in %s", name, o, p[:1], cl, p[1:], c)
+			}
+		}
+	}
+}
+
 func Test_psQuote_roundTrip(t *testing.T) {
 	for _, s := range []string{
 		``, `plain`, `it's`, `''`, `"; New-Item C:\inject-proof.txt; "`, `$(New-Item C:\x)`,
