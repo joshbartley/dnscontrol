@@ -32,6 +32,8 @@ func (*msdnsProvider) AuditRecords(records models.Records) []error {
 
 	a.Add("TXT", txtHasControlLineBreakOrNUL) // Last verified 2026-11-28
 
+	a.Add("NAPTR", naptrHasDoubleQuote) // Last verified 2026-11-28: dnscmd gets mangled arguments ("Invalid Data!")
+
 	a.Add("*", ttlTooLarge) // Last verified 2026-11-28
 
 	return a.Audit(records)
@@ -44,6 +46,17 @@ func (*msdnsProvider) AuditRecords(records models.Records) []error {
 func txtHasControlLineBreakOrNUL(rc *models.RecordConfig) error {
 	if strings.ContainsAny(rc.GetTargetTXTJoined(), "\r\n\x00") {
 		return errors.New("TXT record contains a line break or NUL character")
+	}
+	return nil
+}
+
+// naptrHasDoubleQuote rejects NAPTR records with a " in a string field.
+// NAPTR records are created with dnscmd, and Windows PowerShell can not
+// pass a " inside a native command argument intact.
+func naptrHasDoubleQuote(rc *models.RecordConfig) error {
+	n := rc.AsNAPTR()
+	if strings.Contains(n.Flags+n.Service+n.Regexp+n.Replacement, `"`) {
+		return errors.New(`NAPTR record contains a double quote (")`)
 	}
 	return nil
 }

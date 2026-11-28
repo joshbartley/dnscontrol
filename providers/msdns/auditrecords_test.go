@@ -44,6 +44,8 @@ func TestAuditRecords(t *testing.T) {
 		{"txt LF", txt("a\nb"), true},
 		{"txt CR", txt("a\rb"), true},
 		{"txt NUL", txt("a\x00b"), true},
+		{"naptr ok", dc.MustNewRecordConfig("n", 300, dnsv2.TypeNAPTR, 1, 1, "U", "s", "it's $(x)", "."), false},
+		{"naptr dquote", dc.MustNewRecordConfig("n", 300, dnsv2.TypeNAPTR, 1, 1, "U", "s", `a"b`, "."), true},
 		{"ttl max", dc.MustNewRecordConfig("a", 2147483647, dnsv2.TypeA, "1.2.3.4"), false},
 		{"ttl too large", dc.MustNewRecordConfig("a", 2147483648, dnsv2.TypeA, "1.2.3.4"), true},
 	}

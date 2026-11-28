@@ -14,6 +14,22 @@ import (
 	"github.com/DNSControl/dnscontrol/v5/models"
 )
 
+// dnscmdCheck turns a failing dnscmd (it reports errors on stdout and with
+// its exit code) into a PowerShell error, which DNSControl sees on stderr.
+// Without it a failed dnscmd was reported as SUCCESS.
+const dnscmdCheck = `if ($LASTEXITCODE -ne 0) { Write-Error ('dnscmd failed (exit code ' + $LASTEXITCODE + '): ' + (($out | Where-Object { $_ -match 'fail|invalid|error' }) -join ' ')) } ; `
+
+// naptrArg quotes one NAPTR field for dnscmd. Windows PowerShell does not
+// pass an empty string to a native command at all, so dnscmd got too few
+// arguments ("Invalid Data!"). With legacy argument passing (the only kind
+// in Windows PowerShell 5.1), '""' arrives as an empty argument.
+func naptrArg(s string) string {
+	if s == "" {
+		return `'""'`
+	}
+	return escapePS(s)
+}
+
 func generatePSCreateNaptr(dnsServerName, domain string, rec *models.RecordConfig) string {
 	var computername string
 	if dnsServerName != "" {
@@ -26,11 +42,13 @@ func generatePSCreateNaptr(dnsServerName, domain string, rec *models.RecordConfi
 	fmt.Fprintf(&b, `$rrName      = %s ; `, escapePS(rec.Name))
 	fmt.Fprintf(&b, `$Order       = %d ; `, n.Order)
 	fmt.Fprintf(&b, `$Preference  = %d ; `, n.Preference)
-	fmt.Fprintf(&b, `$Flags       = %s ; `, escapePS(n.Flags))
-	fmt.Fprintf(&b, `$Service     = %s ; `, escapePS(n.Service))
-	fmt.Fprintf(&b, `$Regex       = %s ; `, escapePS(n.Regexp))
-	fmt.Fprintf(&b, `$Replacement = %s ; `, escapePS(n.Replacement))
-	fmt.Fprintf(&b, `dnscmd %s/recordadd $zoneName $rrName %d naptr $Order $Preference $Flags $Service $Regex $Replacement ; `, computername, rec.TTL)
+	fmt.Fprintf(&b, `$Flags       = %s ; `, naptrArg(n.Flags))
+	fmt.Fprintf(&b, `$Service     = %s ; `, naptrArg(n.Service))
+	fmt.Fprintf(&b, `$Regex       = %s ; `, naptrArg(n.Regexp))
+	fmt.Fprintf(&b, `$Replacement = %s ; `, naptrArg(n.Replacement))
+	fmt.Fprintf(&b, `$PSNativeCommandArgumentPassing = 'Legacy' ; `)
+	fmt.Fprintf(&b, `$out = dnscmd %s/recordadd $zoneName $rrName %d naptr $Order $Preference $Flags $Service $Regex $Replacement 2>&1 ; `, computername, rec.TTL)
+	b.WriteString(dnscmdCheck)
 	return b.String()
 }
 
@@ -51,11 +69,13 @@ func generatePSDeleteNaptr(dnsServerName, domain string, rec *models.RecordConfi
 	fmt.Fprintf(&b, `$rrName      = %s ; `, escapePS(rec.Name))
 	fmt.Fprintf(&b, `$Order       = %d ; `, n.Order)
 	fmt.Fprintf(&b, `$Preference  = %d ; `, n.Preference)
-	fmt.Fprintf(&b, `$Flags       = %s ; `, escapePS(n.Flags))
-	fmt.Fprintf(&b, `$Service     = %s ; `, escapePS(n.Service))
-	fmt.Fprintf(&b, `$Regex       = %s ; `, escapePS(n.Regexp))
-	fmt.Fprintf(&b, `$Replacement = %s ; `, escapePS(target))
-	fmt.Fprintf(&b, `dnscmd %s/recorddelete $zoneName $rrName naptr $Order $Preference $Flags $Service $Regex $Replacement /f ; `, computername)
+	fmt.Fprintf(&b, `$Flags       = %s ; `, naptrArg(n.Flags))
+	fmt.Fprintf(&b, `$Service     = %s ; `, naptrArg(n.Service))
+	fmt.Fprintf(&b, `$Regex       = %s ; `, naptrArg(n.Regexp))
+	fmt.Fprintf(&b, `$Replacement = %s ; `, naptrArg(target))
+	fmt.Fprintf(&b, `$PSNativeCommandArgumentPassing = 'Legacy' ; `)
+	fmt.Fprintf(&b, `$out = dnscmd %s/recorddelete $zoneName $rrName naptr $Order $Preference $Flags $Service $Regex $Replacement /f 2>&1 ; `, computername)
+	b.WriteString(dnscmdCheck)
 	return b.String()
 }
 

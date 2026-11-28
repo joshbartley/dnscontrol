@@ -101,6 +101,21 @@ func TestCorrections_TTLOnlyWithSiblingRecordDoesNotUseShortcut(t *testing.T) {
 	}
 }
 
+// Set-DnsServerResourceRecord can not change NAPTR records (WIN32 13 on
+// Windows Server 2022), so a NAPTR TTL change must delete+create via dnscmd.
+func TestCorrections_TTLOnlyNAPTRDoesNotUseShortcut(t *testing.T) {
+	calls := runCorrections(t,
+		func(dc *models.DomainConfig) models.Records {
+			return models.Records{dc.MustNewRecordConfig("n", 300, dnsv2.TypeNAPTR, 100, 10, "U", "E2U+sip", "!^.*$!sip:x@example.com!", ".")}
+		},
+		func(dc *models.DomainConfig) models.Records {
+			return models.Records{dc.MustNewRecordConfig("n", 999, dnsv2.TypeNAPTR, 100, 10, "U", "E2U+sip", "!^.*$!sip:x@example.com!", ".")}
+		})
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "modify n NAPTR") {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
 func TestCorrections_CreateDelete(t *testing.T) {
 	calls := runCorrections(t,
 		func(dc *models.DomainConfig) models.Records {

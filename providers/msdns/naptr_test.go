@@ -1,10 +1,35 @@
 package msdns
 
 import (
+	"strings"
 	"testing"
 
+	dnsv2 "codeberg.org/miekg/dns"
 	dnsrdata "codeberg.org/miekg/dns/rdata"
+	"github.com/DNSControl/dnscontrol/v5/models"
 )
+
+// Windows PowerShell drops empty-string arguments to native commands, so
+// dnscmd got too few arguments, failed with "Invalid Data!", and the
+// failure (exit code 87, message on stdout) was reported as SUCCESS.
+func Test_generatePSNaptr_emptyFieldsAndErrors(t *testing.T) {
+	dc, err := models.NewDomainConfig("example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := dc.MustNewRecordConfig("n", 300, dnsv2.TypeNAPTR, 10, 20, "S", "SIP+D2U", "", "_sip._udp.example.com.")
+	for name, c := range map[string]string{
+		"create": generatePSCreateNaptr("", "example.com", rec),
+		"delete": generatePSDeleteNaptr("", "example.com", rec),
+	} {
+		if !strings.Contains(c, `$Regex       = '""' ;`) {
+			t.Errorf("%s: empty regexp not passed as '\"\"': %s", name, c)
+		}
+		if !strings.Contains(c, `$LASTEXITCODE -ne 0`) {
+			t.Errorf("%s: dnscmd exit code not checked: %s", name, c)
+		}
+	}
+}
 
 func Test_decodeRecordDataNaptr(t *testing.T) {
 	tests := []struct {

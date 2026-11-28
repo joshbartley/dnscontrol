@@ -34,7 +34,10 @@ func (client *msdnsProvider) GetZoneRecordsCorrections(dc *models.DomainConfig, 
 			oldrec := change.Old[0]
 			newrec := change.New[0]
 			var f func(dnsserver string, zonename string, oldrec *models.RecordConfig, newrec *models.RecordConfig) error
-			if change.HintOnlyTTL && recordSetLen(foundRecords, oldrec) == 1 {
+			if change.HintOnlyTTL && recordSetLen(foundRecords, oldrec) == 1 && oldrec.Type != "NAPTR" {
+				// (NAPTR is excluded: Set-DnsServerResourceRecord fails on
+				// NAPTR records with "OldInputObject ... has an invalid
+				// value" (WIN32 13) on Windows Server 2022.)
 				// If we're only changing the TTL, and there is exactly one
 				// record of type oldrec.Type at this label, then we can do the
 				// TTL change in one command instead of deleting and re-creating
