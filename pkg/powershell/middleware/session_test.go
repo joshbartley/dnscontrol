@@ -56,3 +56,14 @@ func TestSessionExecute_Newlines(t *testing.T) {
 		})
 	}
 }
+
+// Exit must remove the remote session; Disconnect-PSSession left it running
+// on the server.
+func TestSessionExit_RemovesSession(t *testing.T) {
+	up := &recordingUpstream{}
+	s := &session{upstream: up, name: "goSess1"}
+	s.Exit()
+	if len(up.cmds) != 1 || up.cmds[0] != "Remove-PSSession -Session $goSess1" {
+		t.Errorf("sent %q", up.cmds)
+	}
+}

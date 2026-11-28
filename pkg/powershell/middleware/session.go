@@ -51,6 +51,8 @@ func (s *session) Execute(cmd string) (string, string, error) {
 }
 
 func (s *session) Exit() {
-	_, _, _ = s.upstream.Execute("Disconnect-PSSession -Session $" + s.name)
+	// Remove (not Disconnect) the session: a disconnected session stays on
+	// the server, holding a wsmprovhost process, until its idle timeout.
+	_, _, _ = s.upstream.Execute("Remove-PSSession -Session $" + s.name)
 	s.upstream.Exit()
 }
