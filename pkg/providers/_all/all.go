@@ -51,6 +51,7 @@ import (
 	_ "github.com/DNSControl/dnscontrol/v5/providers/linode"
 	_ "github.com/DNSControl/dnscontrol/v5/providers/loopia"
 	_ "github.com/DNSControl/dnscontrol/v5/providers/luadns"
+	_ "github.com/DNSControl/dnscontrol/v5/providers/msdns"
 	_ "github.com/DNSControl/dnscontrol/v5/providers/mikrotik"
 	_ "github.com/DNSControl/dnscontrol/v5/providers/misaka"
 	_ "github.com/DNSControl/dnscontrol/v5/providers/mittwald"
