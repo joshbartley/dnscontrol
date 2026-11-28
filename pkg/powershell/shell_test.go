@@ -167,6 +167,59 @@ func TestExecute_Concurrent(t *testing.T) {
 	}
 }
 
+// pwsh on Linux/macOS ends lines with LF only. streamReader waited for
+// "boundary\r\n" and hung forever there.
+func TestStreamReader_LF(t *testing.T) {
+	done := make(chan struct{})
+	var out string
+	var err error
+	go func() {
+		err = streamReader(io.MultiReader(strings.NewReader("hello\nworld\n$BND$\n"), blockingReader{}), "$BND$", &out)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("streamReader hung on LF line endings")
+	}
+	if err != nil || out != "hello\nworld\n" {
+		t.Errorf("out=%q err=%v", out, err)
+	}
+}
+
+// blockingReader never returns, like a pipe with no more output yet.
+type blockingReader struct{}
+
+func (blockingReader) Read([]byte) (int, error) { select {} }
+
+// A 3000-record zone dump is ~13 MB of JSON. Reading it used to be
+// quadratic (a new string per 64-byte read) and took over a minute.
+func TestStreamReader_Large(t *testing.T) {
+	big := strings.Repeat("0123456789abcdef", 1<<20) // 16 MiB
+	var out string
+	start := time.Now()
+	r := io.MultiReader(strings.NewReader(big), strings.NewReader("$BND$\r\n"))
+	if err := streamReader(smallReads{r}, "$BND$", &out); err != nil {
+		t.Fatal(err)
+	}
+	if out != big {
+		t.Fatalf("got %d bytes, want %d", len(out), len(big))
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("streamReader took %v for 16 MiB", d)
+	}
+}
+
+// smallReads returns at most 4 KiB per Read, like a pipe.
+type smallReads struct{ r io.Reader }
+
+func (s smallReads) Read(p []byte) (int, error) {
+	if len(p) > 4096 {
+		p = p[:4096]
+	}
+	return s.r.Read(p)
+}
+
 // streamReader returns everything before the boundary, and strips the marker.
 func TestStreamReader(t *testing.T) {
 	var out string

@@ -3,10 +3,10 @@
 package powershell
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"runtime"
-	"strings"
 	"sync"
 
 	"github.com/DNSControl/dnscontrol/v5/pkg/powershell/backend"
@@ -120,30 +120,32 @@ func (s *shell) Exit() {
 }
 
 func streamReader(stream io.Reader, boundary string, buffer *string) error {
-	// read all output until we have found our boundary token
-	output := ""
-	bufsize := 64
-	marker := boundary + newline
+	// Read all output until we have found our boundary token. The output
+	// can be many megabytes (a zone dump), so append into one growing
+	// buffer: building a new string per 64-byte read was quadratic and took
+	// over a minute for a 3000-record zone.
+	var output bytes.Buffer
+	buf := make([]byte, 64*1024)
+	// PowerShell ends lines with CRLF on Windows but with LF elsewhere
+	// (pwsh on Linux/macOS); waiting only for CRLF would hang there.
+	markers := []string{boundary + "\r\n", boundary + "\n"}
 
 	for {
-		buf := make([]byte, bufsize)
 		read, err := stream.Read(buf)
+		if read > 0 {
+			output.Write(buf[:read])
+			for _, marker := range markers {
+				if bytes.HasSuffix(output.Bytes(), []byte(marker)) {
+					*buffer = string(output.Bytes()[:output.Len()-len(marker)])
+					return nil
+				}
+			}
+		}
 		if err != nil {
 			return err
 		}
-
-		output = output + string(buf[:read])
-
-		if strings.HasSuffix(output, marker) {
-			break
-		}
 	}
-
-	*buffer = strings.TrimSuffix(output, marker)
-
-	return nil
 }
-
 func createBoundary() string {
 	return "$gorilla" + utils.CreateRandomString(12) + "$"
 }
