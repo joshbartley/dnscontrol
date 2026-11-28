@@ -1,24 +1,13 @@
 package msdns
 
-import "strings"
-
-// psQuoteReplacer doubles every character that PowerShell treats as a
-// single quote. PowerShell accepts the typographic quotes U+2018..U+201B as
-// well as the ASCII apostrophe as single-quote delimiters, so all of them
-// must be doubled or a value could end the string early.
-var psQuoteReplacer = strings.NewReplacer(
-	"'", "''",
-	"‘", "‘‘",
-	"’", "’’",
-	"‚", "‚‚",
-	"‛", "‛‛",
-)
+import "github.com/DNSControl/dnscontrol/v5/pkg/powershell/utils"
 
 // psQuote returns s as a PowerShell single-quoted string literal. Inside a
 // single-quoted string PowerShell does no expansion of `$`, backtick or
-// `$(...)`, so the value is passed through literally.
+// `$(...)`, so the value is passed through literally. Every character
+// PowerShell accepts as a single quote (including U+2018..U+201B) is doubled.
 func psQuote(s string) string {
-	return "'" + psQuoteReplacer.Replace(s) + "'"
+	return utils.QuoteArg(s)
 }
 
 // escapePS is kept for the NAPTR (dnscmd) code path.

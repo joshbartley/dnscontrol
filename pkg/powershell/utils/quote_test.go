@@ -10,12 +10,14 @@ func TestQuotingArguments(t *testing.T) {
 		{"test", "'test'"},
 		{"two words", "'two words'"},
 		{"quo\"ted", "'quo\"ted'"},
-		{"quo'ted", "'quo\"ted'"},
-		{"quo\\'ted", "'quo\\\"ted'"},
-		{"quo\"t'ed", "'quo\"t\"ed'"},
+		{"quo'ted", "'quo''ted'"}, // used to become quo"ted (password with ' broke)
+		{"quo\\'ted", "'quo\\''ted'"},
+		{"quo\"t'ed", "'quo\"t''ed'"},
 		{"es\\caped", "'es\\caped'"},
 		{"es`caped", "'es`caped'"},
 		{"es\\`caped", "'es\\`caped'"},
+		{"$(x)", "'$(x)'"},
+		{"a\u2019b", "'a\u2019\u2019b'"},
 	}
 
 	for i, testcase := range testcases {

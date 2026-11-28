@@ -3,8 +3,10 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/DNSControl/dnscontrol/v5/pkg/powershell/utils"
 )
@@ -80,9 +82,18 @@ func (c *UserPasswordCredential) prepare(s Middleware) (interface{}, error) {
 	name := "goCred" + utils.CreateRandomString(8)
 	pwname := "goPass" + utils.CreateRandomString(8)
 
-	_, _, err := s.Execute(fmt.Sprintf("$%s = ConvertTo-SecureString -String %s -AsPlainText -Force", pwname, utils.QuoteArg(c.Password)))
+	// Errors from Execute contain the command text, and PowerShell's error
+	// messages quote (part of) the failing line. So the plaintext password
+	// is only ever in a plain assignment, which cannot fail, and the
+	// command that can fail only references the variable.
+	plainname := "goPlain" + utils.CreateRandomString(8)
+	_, _, err := s.Execute(fmt.Sprintf("$%s = %s", plainname, utils.QuoteArg(c.Password)))
 	if err != nil {
-		return nil, fmt.Errorf("Could not convert password to secure string"+": %w", err)
+		return nil, errors.New("Could not set the PSSession password variable")
+	}
+	_, _, err = s.Execute(fmt.Sprintf("$%s = ConvertTo-SecureString -String $%s -AsPlainText -Force ; Remove-Variable %s", pwname, plainname, plainname))
+	if err != nil {
+		return nil, fmt.Errorf("Could not convert password to secure string: %s", redact(err.Error(), c.Password))
 	}
 
 	_, _, err = s.Execute(fmt.Sprintf("$%s = New-Object -TypeName 'System.Management.Automation.PSCredential' -ArgumentList %s, $%s", name, utils.QuoteArg(c.Username), pwname))
@@ -91,4 +102,12 @@ func (c *UserPasswordCredential) prepare(s Middleware) (interface{}, error) {
 	}
 
 	return "$" + name, nil
+}
+
+// redact removes the password from s, in case it shows up anyway.
+func redact(s, password string) string {
+	if password == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, password, "********")
 }
