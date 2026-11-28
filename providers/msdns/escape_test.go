@@ -1,6 +1,8 @@
 package msdns
 
 import (
+	"encoding/base64"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -8,6 +10,8 @@ import (
 	"github.com/DNSControl/dnscontrol/v5/models"
 	"github.com/DNSControl/dnscontrol/v5/pkg/nrc"
 )
+
+var b64ExprRE = regexp.MustCompile(`\(\[Text\.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\('([A-Za-z0-9+/=]*)'\)\)\)`)
 
 // isPSSingleQuote reports whether r is one of the characters PowerShell
 // accepts as a single-quote delimiter.
@@ -22,6 +26,22 @@ func splitPSSingleQuoted(t *testing.T, cmd string) (string, []string) {
 	t.Helper()
 	var code strings.Builder
 	var lits []string
+	// The base64 form of psQuote is a literal too (its alphabet has no
+	// quotes); decode it into a single-quoted literal first.
+	cmd = b64ExprRE.ReplaceAllStringFunc(cmd, func(m string) string {
+		raw, err := base64.StdEncoding.DecodeString(b64ExprRE.FindStringSubmatch(m)[1])
+		if err != nil {
+			t.Fatalf("bad base64 in %q", m)
+		}
+		var q strings.Builder
+		for _, r := range string(raw) {
+			q.WriteRune(r)
+			if isPSSingleQuote(r) {
+				q.WriteRune(r)
+			}
+		}
+		return "'" + q.String() + "'"
+	})
 	rs := []rune(cmd)
 	for i := 0; i < len(rs); i++ {
 		if !isPSSingleQuote(rs[i]) {

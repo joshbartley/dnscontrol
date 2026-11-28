@@ -17,7 +17,9 @@ func TestQuotingArguments(t *testing.T) {
 		{"es`caped", "'es`caped'"},
 		{"es\\`caped", "'es\\`caped'"},
 		{"$(x)", "'$(x)'"},
-		{"a\u2019b", "'a\u2019\u2019b'"},
+		{"a\u2019b", "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('YeKAmWI=')))"}, // non-ASCII: stdin is decoded with the OEM code page
+		{"caf\u00e9", "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('Y2Fmw6k=')))"},
+		{"a\nb", "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('YQpi')))"},
 	}
 
 	for i, testcase := range testcases {
