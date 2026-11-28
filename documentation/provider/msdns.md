@@ -61,6 +61,32 @@ D("example.com", REG_NONE, DnsProvider(DSP_MSDNS),
 ```
 {% endcode %}
 
+## Apex NS records
+
+This provider does not supply default nameservers, so the apex NS records
+are managed like any other record: if `dnsconfig.js` does not declare them,
+`push` **deletes the zone's apex NS records** (including the one Windows
+created with the zone). Either declare them with
+[`NAMESERVER()`](../language-reference/domain-modifiers/NAMESERVER.md) (and
+`NAMESERVER_TTL()` if the TTL is not 300), or leave them alone with
+`IGNORE("@", "NS")`. `{no_ns: "true"}`, which `get-zones` emits, does not
+protect them. (Last verified 2026-11-28, Windows Server 2022.)
+
+## TXT records
+
+Verified against Windows Server 2022 (2026-11-28):
+
+* Each TXT record is a single string of at most 254 characters
+  (`Add-DnsServerResourceRecord` rejects 255). Multi-string TXT records are
+  joined into one string.
+* Empty strings, backslashes (the server drops them), line breaks and NUL
+  characters are not supported. Quotes, backticks, `$` and `;` are fine.
+
+## TTLs
+
+The largest TTL is 2147483647. Windows DNS keeps a TTL per record, so
+records with the same name and type may have different TTLs.
+
 ## Unsupported record types
 
 `CAA` and `DNAME` records can not be created with the DnsServer PowerShell
