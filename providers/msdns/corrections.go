@@ -11,6 +11,8 @@ import (
 func (client *msdnsProvider) GetZoneRecordsCorrections(dc *models.DomainConfig, foundRecords models.Records) ([]*models.Correction, int, error) {
 	var corrections []*models.Correction
 
+	foundRecords = protectApexNS(foundRecords, dc)
+
 	changes, actualChangeCount, err := diff2.ByRecord(foundRecords, dc, nil)
 	if err != nil {
 		return nil, 0, err
@@ -70,6 +72,31 @@ func (client *msdnsProvider) GetZoneRecordsCorrections(dc *models.DomainConfig, 
 	}
 
 	return corrections, actualChangeCount, nil
+}
+
+// protectApexNS hides the zone's existing apex NS records from the diff when
+// the configuration declares none, so they are left alone instead of deleted.
+//
+// Windows DNS (and especially Active Directory integrated zones, where every
+// DNS server registers itself) maintains the apex NS records. Deleting them
+// because dnsconfig.js is silent about them breaks delegation, zone-transfer
+// notification and AD replication lookups. If the configuration declares any
+// apex NS record (NAMESERVER() or NS("@", ...)), the user has taken over the
+// set and it is managed like any other record.
+func protectApexNS(existing models.Records, dc *models.DomainConfig) models.Records {
+	for _, rc := range dc.Records {
+		if rc.Type == "NS" && rc.Name == "@" {
+			return existing
+		}
+	}
+	kept := make(models.Records, 0, len(existing))
+	for _, rc := range existing {
+		if rc.Type == "NS" && rc.Name == "@" {
+			continue
+		}
+		kept = append(kept, rc)
+	}
+	return kept
 }
 
 // recordSetLen returns how many of the existing records have the same label and

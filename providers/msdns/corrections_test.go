@@ -116,6 +116,60 @@ func TestCorrections_TTLOnlyNAPTRDoesNotUseShortcut(t *testing.T) {
 	}
 }
 
+// With no apex NS in the configuration, the server's own apex NS records
+// (one per DNS server in an AD zone) must be left alone, not deleted.
+func TestCorrections_ApexNSKeptWhenNotDeclared(t *testing.T) {
+	calls := runCorrections(t,
+		func(dc *models.DomainConfig) models.Records {
+			return models.Records{
+				dc.MustNewRecordConfig("@", 3600, dnsv2.TypeNS, "dc1.example.com."),
+				dc.MustNewRecordConfig("@", 3600, dnsv2.TypeNS, "dc2.example.com."),
+				dc.MustNewRecordConfig("old", 300, dnsv2.TypeA, "1.1.1.1"),
+			}
+		},
+		func(dc *models.DomainConfig) models.Records {
+			return models.Records{dc.MustNewRecordConfig("new", 300, dnsv2.TypeA, "2.2.2.2")}
+		})
+	for _, c := range calls {
+		if strings.Contains(c, " NS ") {
+			t.Fatalf("apex NS touched: %q", calls)
+		}
+	}
+	if len(calls) != 2 {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
+// Once the configuration declares an apex NS record, the user manages the
+// whole apex NS set, so undeclared ones are removed.
+func TestCorrections_ApexNSManagedWhenDeclared(t *testing.T) {
+	calls := runCorrections(t,
+		func(dc *models.DomainConfig) models.Records {
+			return models.Records{
+				dc.MustNewRecordConfig("@", 3600, dnsv2.TypeNS, "dc1.example.com."),
+				dc.MustNewRecordConfig("@", 3600, dnsv2.TypeNS, "dc2.example.com."),
+			}
+		},
+		func(dc *models.DomainConfig) models.Records {
+			return models.Records{dc.MustNewRecordConfig("@", 3600, dnsv2.TypeNS, "dc1.example.com.")}
+		})
+	if len(calls) != 1 || !strings.Contains(calls[0], "dc2.example.com.") {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
+// Non-apex NS records (delegations) are ordinary records.
+func TestCorrections_DelegationNSStillDeleted(t *testing.T) {
+	calls := runCorrections(t,
+		func(dc *models.DomainConfig) models.Records {
+			return models.Records{dc.MustNewRecordConfig("sub", 3600, dnsv2.TypeNS, "ns.sub.example.com.")}
+		},
+		func(dc *models.DomainConfig) models.Records { return models.Records{} })
+	if len(calls) != 1 || !strings.HasPrefix(calls[0], "delete sub NS") {
+		t.Errorf("calls = %q", calls)
+	}
+}
+
 func TestCorrections_CreateDelete(t *testing.T) {
 	calls := runCorrections(t,
 		func(dc *models.DomainConfig) models.Records {

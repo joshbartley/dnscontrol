@@ -63,14 +63,18 @@ D("example.com", REG_NONE, DnsProvider(DSP_MSDNS),
 
 ## Apex NS records
 
-This provider does not supply default nameservers, so the apex NS records
-are managed like any other record: if `dnsconfig.js` does not declare them,
-`push` **deletes the zone's apex NS records** (including the one Windows
-created with the zone). Either declare them with
-[`NAMESERVER()`](../language-reference/domain-modifiers/NAMESERVER.md) (and
-`NAMESERVER_TTL()` if the TTL is not 300), or leave them alone with
-`IGNORE("@", "NS")`. `{no_ns: "true"}`, which `get-zones` emits, does not
-protect them. (Last verified 2026-11-28, Windows Server 2022.)
+Windows DNS maintains the apex NS records itself (in Active Directory
+integrated zones there is one per DNS server, and AD relies on them), so
+this provider **never deletes or changes apex NS records unless
+`dnsconfig.js` declares at least one**. With none declared, the existing
+apex NS records are left alone.
+
+If you declare any apex NS record, with
+[`NAMESERVER()`](../language-reference/domain-modifiers/NAMESERVER.md) or
+`NS("@", ...)`, you take over the whole apex NS set: any apex NS record
+not in `dnsconfig.js` is deleted. Declare every nameserver, and use
+`NAMESERVER_TTL()` if the TTL is not 300. NS records below the apex
+(delegations) are always managed like any other record.
 
 ## TXT records
 
